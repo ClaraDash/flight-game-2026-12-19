@@ -126,6 +126,26 @@ export function routeSummary(level) {
 }
 
 /**
+ * How hard the sky is on this route, one to five feathers, scored from
+ * the same weather the forecast prints: headwind weighs most, then storm
+ * bands, sink pools and stone gates; free thermal lift pays some back.
+ * The board shows it so a new shepherd knows which valley to learn in.
+ */
+export function difficultyFeathers(level) {
+  let score = 1;
+  score += (level.headwind || 0) * 0.55;
+  score += (level.storms || []).length * 0.9;
+  score += (level.sinks || []).length * 0.45;
+  score += (level.peaks || []).length * 0.35;
+  score += Math.max(0, (villageX(level) - 2200) / 900);
+  score -= (level.thermals || []).length * 0.22;
+  const feathers = Math.max(1, Math.min(5, Math.round(score)));
+  const word = ['a learning sky', 'a kind valley', 'a working sky',
+    'a stern valley', 'the shepherd\'s trial'][feathers - 1];
+  return { feathers, word, label: `${'🪶'.repeat(feathers)}${'·'.repeat(5 - feathers)} ${word}` };
+}
+
+/**
  * Draw the briefing board over the route's own sky. The caller owns the
  * launch button; this paints everything else: header, the route profile
  * strip with its weather marked, the forecast lines, and the postmark
@@ -152,7 +172,7 @@ export function drawBriefing(ctx, level, t) {
   ctx.fillText(level.brief, 640, by + 118);
   ctx.fillStyle = 'rgba(190,215,245,0.9)';
   ctx.font = `700 15px ${FONT}`;
-  ctx.fillText(routeSummary(level), 640, by + 144);
+  ctx.fillText(`${routeSummary(level)} · ${difficultyFeathers(level).label}`, 640, by + 144);
 
   drawProfileStrip(ctx, level, bx + 48, by + 168, bw - 96, 74, t);
 

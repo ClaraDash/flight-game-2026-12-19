@@ -5,7 +5,7 @@
 import { LEVELS, PALETTES, ambientWind, terrainHeight, villageX } from './levels.js';
 import { ageGusts, energyHeight, glideRatio, mailDrop, makeGust, newFlight, paintedWind, ringHit, stampHit, starRating, stepGlider, touchdown } from './physics.js';
 import { ACHIEVEMENTS, emptyLog, logSummary, recordFlight, shepherdRank } from './logbook.js';
-import { forecast, postmarkHint, routeSummary, windWord } from './briefing.js';
+import { difficultyFeathers, forecast, postmarkHint, routeSummary, windWord } from './briefing.js';
 
 function autopilot(level) {
   const s = newFlight(level);
@@ -170,6 +170,11 @@ export function runSelfTests() {
   check('wind words and route summaries read like a forecast',
     windWord(0).includes('breeze') && windWord(4).includes('hard headwind')
     && routeSummary(LEVELS[0]).includes('par 1:35'));
+  check('difficulty feathers climb from the learning valley to the Trial',
+    difficultyFeathers(LEVELS[0]).feathers <= 2
+    && difficultyFeathers(LEVELS[7]).feathers >= 4
+    && LEVELS.every((l) => difficultyFeathers(l).feathers >= 1
+      && difficultyFeathers(l).feathers <= 5));
 
   // The autopilot paints wind like a player: it must deliver on most routes
   // and at least reach the village on every one (no route is impossible).
