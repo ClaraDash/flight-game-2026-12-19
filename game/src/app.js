@@ -4,11 +4,12 @@
 // Thread the golden rings, skim the village green low to drop the mail,
 // and mind your breath — painting wind spends it, gliding restores it.
 import { LEVELS, PALETTES, terrainHeight, villageX } from './levels.js';
-import { ageGusts, flightScore, mailDrop, makeGust, newFlight, starRating, stepGlider, touchdown, totalWind } from './physics.js';
+import { ageGusts, energyHeight, flightScore, glideRatio, mailDrop, makeGust, newFlight, stampHit, starRating, stepGlider, touchdown, totalWind } from './physics.js';
 import { drawGlider, drawWorld, makeCamera, project, unproject, VIEW_H, VIEW_W } from './render.js';
 import { clamp, makeRng } from './rng.js';
 import { initSound, isMuted, setWindSound, sfx, toggleMute } from './sound.js';
 import { runSelfTests } from './selftest.js';
+import { drawAchievementToast, drawLogbook, loadLog, recordFlight, shepherdRank } from './logbook.js';
 
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
@@ -26,7 +27,8 @@ const G = {
   gusts: [], motes: [], particles: [], ringsTaken: [],
   parcel: null, hideGlider: false,
   breath: 100, breathUsed: 0, breathLock: false,
-  rings: 0, time: 0, score: 0, result: null, endTimer: 0, stats: null,
+  rings: 0, stampTaken: false, time: 0, score: 0, result: null, endTimer: 0, stats: null,
+  log: loadLog(), toasts: [], toastAge: 99, birdT: 6,
   painting: false, lastPointer: null, keys: new Set(), keyGustTimer: 0,
   warning: '', warningT: 0, hint: '', frozen: false, frozenT: 0,
   stars: loadStars(), buttons: [], hover: null, stallBeep: 0, thunderT: 0,
@@ -47,7 +49,7 @@ function startRoute(level) {
   G.gusts = []; G.particles = []; G.parcel = null; G.hideGlider = false;
   G.ringsTaken = level.rings.map(() => false);
   G.breath = 100; G.breathUsed = 0; G.breathLock = false;
-  G.rings = 0; G.time = 0; G.score = 0; G.result = null; G.endTimer = 0; G.stats = null;
+  G.rings = 0; G.stampTaken = false; G.time = 0; G.score = 0; G.result = null; G.endTimer = 0; G.stats = null;
   G.screen = 'play'; G.overlay = null; G.warning = ''; G.hint = level.hint;
   seedMotes(level.seed);
 }
@@ -80,10 +82,25 @@ function finishFlight(result) {
   const softness = clamp(1 - Math.abs(f.vy) / 8, 0, 1);
   G.stats = {
     delivered: result === 'delivered',
-    rings: G.rings, time: G.time, breathUsed: Math.round(G.breathUsed), softness,
+    rings: G.rings, stamp: G.stampTaken, time: G.time,
+    breathUsed: Math.round(G.breathUsed), softness,
   };
   G.stats.score = flightScore(G.level, G.stats);
   G.stats.stars = starRating(G.level, G.stats);
+  // Write the flight into the logbook; fresh achievements queue as toasts.
+  G.log.totalStars = Object.values(G.stars).reduce((a, b) => a + b, 0)
+    + Math.max(0, G.stats.stars - (G.stars[G.level.id] || 0));
+  const unlocked = recordFlight(G.log, {
+    levelId: G.level.id, result, delivered: result === 'delivered',
+    rings: G.rings, ringsTotal: G.level.rings.length, stamp: G.stampTaken,
+    stars: G.stats.stars, scoreTotal: G.stats.score.total,
+    breathUsed: G.stats.breathUsed, breathPar: G.level.breathPar, softness,
+  });
+  if (unlocked.length) {
+    G.toasts.push(...unlocked);
+    G.toastAge = 0;
+    sfx.achievement();
+  }
   if (result === 'delivered') {
     G.parcel = { x: f.x, y: f.y - 12, vx: f.vx * 0.55, vy: -2 };
     burst(f.x, f.y, '#ffd76a', 30, 30);
@@ -138,6 +155,19 @@ function updatePlay(dt, t) {
       setWarning(`RING ${G.rings}/${level.rings.length}  +250`, 1.1);
     }
   });
+  // The golden postmark: one per route, off the racing line, +400.
+  if (!G.stampTaken && !G.result && stampHit(level, px, py, f.x, f.y)) {
+    G.stampTaken = true;
+    burst(level.stamp.x, level.stamp.y, '#ffe9a8', 34, 34);
+    burst(level.stamp.x, level.stamp.y, '#d1495b', 16, 22);
+    sfx.stamp();
+    setWarning('▣ POSTMARK COLLECTED  +400', 1.6);
+  }
+  // Distant birdsong on the calm routes, now and then.
+  if (!level.storms.length && PALETTES[level.palette].night < 0.5 && !G.result) {
+    G.birdT -= dt;
+    if (G.birdT <= 0) { sfx.birdsong(); G.birdT = 7 + Math.random() * 9; }
+  }
   // Delivery and endings.
   if (!G.result) {
     const drop = mailDrop(level, f);
@@ -193,7 +223,7 @@ function updatePlay(dt, t) {
     p.x += p.vx * dt; p.y += p.vy * dt; p.vy -= 17 * dt; p.life -= dt;
   }
   G.particles = G.particles.filter((p) => p.life > 0);
-  G.score = G.rings * 250;
+  G.score = G.rings * 250 + (G.stampTaken ? 400 : 0);
   setWindSound(f.airspeed, G.painting);
   // Storm thunder, distant and occasional.
   if (level.storms.length && !G.result) {
@@ -269,6 +299,10 @@ window.addEventListener('keydown', (e) => {
     else if (G.screen !== 'title') { G.screen = 'title'; G.titleScene = false; }
   }
   if (e.code === 'KeyH') G.overlay = G.overlay === 'help' ? null : 'help';
+  if (e.code === 'KeyL' && G.screen !== 'play') {
+    G.screen = G.screen === 'logbook' ? 'title' : 'logbook';
+    if (G.screen === 'title') G.titleScene = false;
+  }
   if (e.code === 'Enter' || e.code === 'Space') {
     if (G.screen === 'title' && !G.overlay) startRoute(LEVELS[0]);
     else if (G.screen === 'end') nextRoute();
@@ -340,12 +374,89 @@ function dial(cx, cy, r, frac, label, value, color) {
   ctx.fillText(value, cx, cy + r * 0.44 + 15);
 }
 
+/**
+ * Wind rose, bottom-right: the total air moving past the glider right now —
+ * ambient weather plus every gust you painted — as one arrow on a compass
+ * rose, with the two numbers a shepherd truly manages beneath it: energy
+ * height (altitude plus speed traded for altitude) and glide ratio.
+ */
+function drawWindRose(t) {
+  const level = G.level, f = G.flight;
+  const wind = totalWind(level, G.gusts, f.x, f.y, t);
+  const windSpeed = Math.hypot(wind.x, wind.y);
+  const px = 1006, py = 448, pw = 258, ph = 168;
+  panel(px, py, pw, ph, 0.55);
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#ffe9bb'; ctx.font = `800 14px ${FONT}`;
+  ctx.fillText('🧭 WIND AT THE WING', px + 16, py + 26);
+  const cx = px + 62, cy = py + 86, r = 46;
+  ctx.fillStyle = 'rgba(12,22,38,0.88)';
+  ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = 'rgba(255,205,120,0.8)'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.stroke();
+  ctx.font = `800 11px ${FONT}`; ctx.textAlign = 'center';
+  for (const [label, dx, dy] of [['N', 0, -1], ['E', 1, 0], ['S', 0, 1], ['W', -1, 0]]) {
+    ctx.fillStyle = label === 'E' ? '#ffd76a' : 'rgba(210,230,250,0.75)';
+    ctx.fillText(label, cx + dx * (r - 10), cy + dy * (r - 10) + 4);
+  }
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * Math.PI * 2;
+    ctx.strokeStyle = 'rgba(200,220,245,0.4)'; ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(cx + Math.cos(a) * (r - 5), cy + Math.sin(a) * (r - 5));
+    ctx.lineTo(cx + Math.cos(a) * (r - 1), cy + Math.sin(a) * (r - 1));
+    ctx.stroke();
+  }
+  // The arrow: direction the air moves, length by strength. Painted lift
+  // swings it up; a storm headwind pins it west. This is your throttle.
+  const ang = Math.atan2(-wind.y, wind.x);
+  const len = 12 + clamp(windSpeed / 17, 0, 1) * (r - 16);
+  const tipX = cx + Math.cos(ang) * len;
+  const tipY = cy + Math.sin(ang) * len;
+  ctx.strokeStyle = wind.y > 2.5 ? '#aef2c0' : wind.y < -2.5 ? '#ff8a6a' : '#8fe3ff';
+  ctx.lineWidth = 4; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(tipX, tipY); ctx.stroke();
+  ctx.fillStyle = ctx.strokeStyle;
+  ctx.beginPath();
+  ctx.moveTo(tipX + Math.cos(ang) * 9, tipY + Math.sin(ang) * 9);
+  ctx.lineTo(tipX + Math.cos(ang + 2.6) * 7, tipY + Math.sin(ang + 2.6) * 7);
+  ctx.lineTo(tipX + Math.cos(ang - 2.6) * 7, tipY + Math.sin(ang - 2.6) * 7);
+  ctx.closePath(); ctx.fill();
+  ctx.lineCap = 'butt';
+  ctx.fillStyle = '#ffe9bb';
+  ctx.beginPath(); ctx.arc(cx, cy, 3.4, 0, Math.PI * 2); ctx.fill();
+  // Readouts beside the rose.
+  const rx = px + 128;
+  ctx.textAlign = 'left';
+  const row = (y, label, value, color) => {
+    ctx.fillStyle = 'rgba(190,215,245,0.85)'; ctx.font = `700 11.5px ${FONT}`;
+    ctx.fillText(label, rx, y);
+    ctx.fillStyle = color; ctx.font = `800 19px ${FONT}`;
+    ctx.fillText(value, rx, y + 21);
+  };
+  row(py + 52, 'WIND', `${windSpeed.toFixed(1)} m/s`, '#eaf3ff');
+  const ratio = glideRatio(f);
+  row(py + 98, 'GLIDE RATIO', ratio >= 99 ? 'CLIMBING' : `${ratio.toFixed(1)} : 1`,
+    ratio >= 8 ? '#aef2c0' : ratio >= 4 ? '#ffd76a' : '#ff8a6a');
+  // Energy bar: height you own plus speed you could trade for height.
+  const energy = energyHeight(f);
+  ctx.fillStyle = 'rgba(190,215,245,0.85)'; ctx.font = `700 11.5px ${FONT}`;
+  ctx.fillText(`ENERGY HEIGHT ${Math.round(energy)} m`, px + 16, py + ph - 30);
+  ctx.fillStyle = 'rgba(255,255,255,0.16)';
+  ctx.beginPath(); ctx.roundRect(px + 16, py + ph - 22, pw - 32, 11, 5.5); ctx.fill();
+  const eFrac = clamp(energy / 620, 0, 1);
+  const eGrad = ctx.createLinearGradient(px + 16, 0, px + pw - 16, 0);
+  eGrad.addColorStop(0, '#ff8a6a'); eGrad.addColorStop(0.5, '#ffd76a'); eGrad.addColorStop(1, '#aef2c0');
+  ctx.fillStyle = eGrad;
+  ctx.beginPath(); ctx.roundRect(px + 16, py + ph - 22, (pw - 32) * eFrac, 11, 5.5); ctx.fill();
+}
+
 function drawHUD(t) {
   const level = G.level, f = G.flight;
   const agl = Math.max(0, f.y - terrainHeight(level, f.x));
   const heading = ((90 - Math.atan2(f.vy, Math.max(f.vx, 1)) * 180 / Math.PI) % 360 + 360) % 360;
-  // Top-left: route, timer, rings, score.
-  panel(16, 14, 318, 86);
+  // Top-left: route, timer, rings, postmark, score.
+  panel(16, 14, 352, 86);
   ctx.textAlign = 'left';
   ctx.fillStyle = '#ffe9bb'; ctx.font = `800 20px ${FONT}`;
   ctx.fillText(`${level.id}. ${level.nameEn}`, 32, 42);
@@ -353,8 +464,14 @@ function drawHUD(t) {
   ctx.fillText(`${level.nameZh} · ⏱ ${fmtTime(G.time)} / par ${fmtTime(level.par)}`, 32, 66);
   ctx.fillStyle = '#ffd76a'; ctx.font = `800 17px ${FONT}`;
   ctx.fillText(`◎ Rings ${G.rings}/${level.rings.length}`, 32, 90);
+  ctx.fillStyle = G.stampTaken ? '#aef2c0' : 'rgba(255,217,106,0.75)';
+  ctx.font = `800 15.5px ${FONT}`;
+  ctx.fillText(G.stampTaken ? '▣ Stamp ✓' : '▢ Stamp', 172, 90);
   ctx.fillStyle = '#eaf3ff';
-  ctx.fillText(`Score ${G.score}`, 196, 90);
+  ctx.font = `800 17px ${FONT}`;
+  ctx.textAlign = 'right';
+  ctx.fillText(`Score ${G.score}`, 352, 90);
+  ctx.textAlign = 'left';
   // Top-center: compass strip with live heading.
   panel(452, 14, 376, 52);
   ctx.save();
@@ -426,6 +543,7 @@ function drawHUD(t) {
   const distLeft = Math.max(0, Math.round(villageX(level) + 110 - f.x));
   ctx.fillStyle = 'rgba(225,240,255,0.92)'; ctx.font = `600 13.5px ${FONT}`;
   ctx.fillText(distLeft > 0 ? `Village ${distLeft} m` : 'Over the village!', bx + bw / 2, py + 17);
+  drawWindRose(t);
   // Approach guidance arrow when the village is near.
   if (!G.result && !G.shotSlogan && distLeft < 950 && distLeft > 0) {
     const idealAgl = clamp(distLeft * 0.2, 18, 195);
@@ -486,10 +604,10 @@ function drawTitle(t) {
   button(56, 530, 252, 58, '▶  FLY ROUTE 1', () => startRoute(LEVELS[0]), { primary: true, size: 21 });
   button(324, 530, 196, 58, 'ROUTES 航线', () => { G.screen = 'routes'; });
   button(56, 604, 196, 50, 'HOW TO PLAY', () => { G.overlay = 'help'; }, { size: 17 });
-  button(268, 604, 150, 50, isMuted() ? '🔇 UNMUTE' : '🔊 SOUND', () => toggleMute(), { size: 17 });
+  button(268, 604, 196, 50, '📖 LOGBOOK 日志', () => { G.screen = 'logbook'; }, { size: 17 });
   const totalStars = Object.values(G.stars).reduce((a, b) => a + b, 0);
   ctx.textAlign = 'left'; ctx.fillStyle = 'rgba(255,233,187,0.95)'; ctx.font = `700 16px ${FONT}`;
-  ctx.fillText(`★ ${totalStars} / 24 stars across 8 routes`, 56, 692);
+  ctx.fillText(`★ ${totalStars} / 24 stars · ▣ ${G.log.stamps}/8 postmarks · ${shepherdRank(G.log)}`, 56, 692);
 }
 
 function ribbonGusts() {
@@ -561,6 +679,10 @@ function drawRoutes(t) {
     ctx.font = `800 19px ${FONT}`;
     ctx.fillStyle = '#ffd76a';
     ctx.fillText('★'.repeat(stars) + '☆'.repeat(3 - stars), x + 18, y + h - 16);
+    const stamped = G.log.stampRoutes.includes(level.id);
+    ctx.font = `800 15px ${FONT}`;
+    ctx.fillStyle = stamped ? '#aef2c0' : 'rgba(255,240,200,0.65)';
+    ctx.fillText(stamped ? '▣ postmark ✓' : '▢ postmark', x + 96, y + h - 16);
     ctx.fillStyle = 'rgba(240,248,255,0.9)'; ctx.font = `600 13px ${FONT}`; ctx.textAlign = 'right';
     ctx.fillText(`par ${fmtTime(level.par)} · ${(level.length / 1000).toFixed(1)} km`, x + w - 16, y + h - 16);
     G.buttons.push({ x, y, w, h, label: `route-${level.id}`, action: () => startRoute(level) });
@@ -586,31 +708,32 @@ function wrapText(text, x, y, maxW, lineH, maxLines) {
 
 function drawHelp() {
   ctx.fillStyle = 'rgba(5,12,24,0.78)'; ctx.fillRect(0, 0, VIEW_W, VIEW_H);
-  panel(290, 66, 700, 588, 0.94);
+  panel(290, 40, 700, 640, 0.94);
   ctx.textAlign = 'center';
   ctx.fillStyle = '#ffffff'; ctx.font = `900 36px ${FONT}`;
-  ctx.fillText('HOW TO FLY THE WIND', 640, 122);
+  ctx.fillText('HOW TO FLY THE WIND', 640, 100);
   ctx.fillStyle = '#ffe9bb'; ctx.font = `italic 700 18px ${FONT}`;
-  ctx.fillText("You don't fly the plane. You fly the wind.", 640, 152);
+  ctx.fillText("You don't fly the plane. You fly the wind.", 640, 130);
   const rows = [
     ['🖱 DRAG', 'Paint a gust. Drag upward beneath the glider for lift,', 'rightward behind it for a tailwind, downward above it to descend.'],
     ['🪶 BREATH', 'Painting spends breath. Glide without painting to recover.', 'Run dry and you are winded until it refills.'],
     ['◎ RINGS', 'Thread golden rings for +250 each. Most rings = second star.'],
+    ['▣ POSTMARK', 'One golden stamp hides off the racing line on every route.', 'Thread it for +400 and a page in your logbook (L).'],
     ['🏠 DELIVER', 'Skim the village green below 90 m, slower than 130 km/h,', 'to drop the mail — or land gently on the green.'],
     ['♨ ▼ ⛈', 'Thermals lift for free (follow the birds). Blue streaks are', 'sink. Storms shove you around; short strokes survive them.'],
     ['⚠ STALL', 'Too slow and the wing lets go. Paint a tailwind or dive', 'to rebuild airspeed. Watch ALT / SPEED / HDG on the HUD.'],
     ['⌨ KEYS', 'Arrows / WASD blow wind · P pause · R restart · M mute · H help'],
   ];
-  let y = 196;
+  let y = 172;
   for (const [head, ...lines] of rows) {
     ctx.textAlign = 'left';
     ctx.fillStyle = '#ffd76a'; ctx.font = `800 17px ${FONT}`;
     ctx.fillText(head, 340, y);
     ctx.fillStyle = 'rgba(235,245,255,0.95)'; ctx.font = `600 15.5px ${FONT}`;
     lines.forEach((line, i) => ctx.fillText(line, 486, y + i * 21));
-    y += lines.length * 21 + 17;
+    y += lines.length * 21 + 15;
   }
-  button(520, 578, 240, 54, 'GOT IT ✓', () => { G.overlay = null; }, { primary: true });
+  button(520, 606, 240, 54, 'GOT IT ✓', () => { G.overlay = null; }, { primary: true });
 }
 
 function drawPause() {
@@ -665,11 +788,12 @@ function drawEnd(t) {
   }
   const rows = [
     ['Rings threaded', `${stats.rings}/${level.rings.length}`, `+${stats.score.ringPts}`],
+    ['Golden postmark', stats.stamp ? 'collected ▣' : 'missed ▢', `+${stats.score.stampPts || 0}`],
     ['Flight time', `${fmtTime(stats.time)} (par ${fmtTime(level.par)})`, `+${stats.score.timePts}`],
     ['Breath spent', `${stats.breathUsed} (par ${level.breathPar})`, `+${stats.score.breathPts}`],
     ['Soft arrival', `${Math.round(stats.softness * 100)}%`, `+${stats.score.softPts}`],
   ];
-  let y = 352;
+  let y = 340;
   for (const [label, value, pts] of rows) {
     ctx.textAlign = 'left'; ctx.fillStyle = 'rgba(225,240,255,0.92)'; ctx.font = `600 17px ${FONT}`;
     ctx.fillText(label, 440, y);
@@ -693,9 +817,10 @@ function drawEnd(t) {
     button(470, 540, 340, 56, G.result === 'delivered' ? 'ALL ROUTES FLOWN ★' : 'FLY AGAIN ↻', () => startRoute(level), { primary: true, size: 19 });
   }
   ctx.fillStyle = 'rgba(215,235,252,0.85)'; ctx.font = `600 14px ${FONT}`; ctx.textAlign = 'center';
-  ctx.fillText('Enter = next · R = retry · Esc = title', 640, 622);
+  ctx.fillText('Enter = next · R = retry · L = logbook · Esc = title', 640, 622);
   button(16, 14, 118, 42, 'ROUTES', () => { G.screen = 'routes'; }, { size: 15 });
   button(1146, 14, 118, 42, 'TITLE', () => { G.screen = 'title'; G.titleScene = false; }, { size: 15 });
+  button(1012, 14, 118, 42, 'LOGBOOK', () => { G.screen = 'logbook'; }, { size: 15 });
 }
 
 function drawSloganBanner() {
@@ -753,12 +878,12 @@ function setupShot(n) {
     G.flight = { ...G.flight, x: 2310, y: 150, vx: 18, vy: -2, pitch: -0.06, airspeed: 18.6 };
     G.cam = { x: 2280, y: 250 };
     G.ringsTaken = [true, true, true, true];
-    G.rings = 4; G.time = 88; G.breath = 46; G.breathUsed = 330;
+    G.rings = 4; G.stampTaken = true; G.time = 88; G.breath = 46; G.breathUsed = 330;
     G.gusts = ribbonGusts().map((g) => ({ ...g, x1: g.x1 + 520, x2: g.x2 + 520, y1: g.y1 - 130, y2: g.y2 - 130 }));
     G.parcel = { x: 2280, y: 122, vx: 0, vy: 0 };
     G.result = 'delivered';
     G.stats = {
-      delivered: true, rings: 4, time: 88, breathUsed: 330, softness: 0.82,
+      delivered: true, rings: 4, stamp: true, time: 88, breathUsed: 330, softness: 0.82,
     };
     G.stats.score = flightScore(G.level, G.stats);
     G.stats.stars = 3;
@@ -799,6 +924,10 @@ function frame(now) {
     drawTitle(t);
   } else if (G.screen === 'routes') {
     drawRoutes(t);
+  } else if (G.screen === 'logbook') {
+    drawWorld(ctx, G, t);
+    drawLogbook(ctx, G.log, LEVELS, G.stars);
+    button(520, 656, 240, 48, '← BACK', () => { G.screen = 'title'; G.titleScene = false; }, { size: 17 });
   } else if (G.screen === 'play') {
     if (!G.frozen) updatePlay(dt, t);
     drawWorld(ctx, G, t);
@@ -809,6 +938,12 @@ function frame(now) {
   }
   if (G.overlay === 'help') drawHelp();
   if (G.overlay === 'pause') drawPause();
+  // Achievement toasts queue one at a time over whatever screen is showing.
+  if (G.toasts.length && !G.frozen) {
+    G.toastAge += dt;
+    drawAchievementToast(ctx, G.toasts[0], G.toastAge);
+    if (G.toastAge > 4.7) { G.toasts.shift(); G.toastAge = 0; }
+  }
   requestAnimationFrame(frame);
 }
 
@@ -816,6 +951,7 @@ if (SHOT) {
   document.body.classList.add('shot');
   if (SHOT === 'routes') { G.screen = 'routes'; G.titleScene = true; setupShot(1); G.screen = 'routes'; G.shotSlogan = false; }
   else if (SHOT === 'help') { setupShot(1); G.shotSlogan = false; G.overlay = 'help'; }
+  else if (SHOT === 'logbook') { setupShot(1); G.shotSlogan = false; G.screen = 'logbook'; }
   else if (SHOT === 'title') { G.frozen = true; G.frozenT = 6.4; }
   else setupShot(Number(SHOT));
 }

@@ -5,6 +5,7 @@
 // flight state — no image assets.
 import { PALETTES, terrainHeight, villageX } from './levels.js';
 import { clamp, hash2, lerp } from './rng.js';
+import { drawSkyLife, drawStamp } from './sky.js';
 
 export const VIEW_W = 1280;
 export const VIEW_H = 720;
@@ -471,7 +472,11 @@ export function drawWorld(ctx, G, t) {
   drawSky(ctx, level, cam, t);
   drawZones(ctx, level, cam, t);
   drawTerrain(ctx, level, cam, t);
+  // The living sky: flocks, balloon, rival glider, windmills, kite and
+  // fireflies pass behind the glider but in front of the ridges.
+  drawSkyLife(ctx, level, cam, t);
   drawRings(ctx, level, cam, t, ringsTaken);
+  drawStamp(ctx, level, cam, t, G.stampTaken);
   drawGusts(ctx, cam, gusts, pal.night);
   drawMotes(ctx, cam, motes, pal.night);
   // Particles (ring bursts, delivery confetti, crash debris).

@@ -36,7 +36,7 @@ function distToSegment(px, py, g) {
 
 /** Wind the player painted, sampled at a point (gaussian falloff per segment). */
 export function paintedWind(gusts, x, y) {
-  let wx = 0, wy = 0, wSum = 0;
+  let wx = 0, wy = 0, wSum = 0, fresh = 0;
   for (const g of gusts) {
     const fade = 1 - g.age / g.life;
     if (fade <= 0) continue;
@@ -44,8 +44,16 @@ export function paintedWind(gusts, x, y) {
     const w = Math.exp(-(d / 78) * (d / 78)) * fade;
     if (w < 0.01) continue;
     wx += g.vx * w; wy += g.vy * w; wSum += w;
+    // Chaining: strokes painted over still-fresh strokes braid into a
+    // stronger current, so a shepherd who keeps painting the same ribbon
+    // is rewarded with air that carries further than any single stroke.
+    if (g.age < 0.9) fresh += w;
   }
   if (wSum > 1) { wx /= wSum; wy /= wSum; }
+  if (fresh > 0.55) {
+    const braid = 1 + Math.min(0.22, (fresh - 0.55) * 0.16);
+    wx *= braid; wy *= braid;
+  }
   const m = Math.hypot(wx, wy);
   if (m > MAX_PAINTED_WIND) { wx *= MAX_PAINTED_WIND / m; wy *= MAX_PAINTED_WIND / m; }
   return { x: wx, y: wy };
@@ -145,10 +153,43 @@ export function mailDrop(level, s) {
 
 export function flightScore(level, stats) {
   const ringPts = stats.rings * 250;
+  const stampPts = stats.stamp ? 400 : 0;
   const timePts = Math.max(0, Math.round((level.par * 1.6 - stats.time) * 6));
   const breathPts = Math.max(0, Math.round((level.breathPar * 1.5 - stats.breathUsed) * 1.2));
   const softPts = stats.softness > 0 ? Math.round(stats.softness * 300) : 0;
-  return { ringPts, timePts, breathPts, softPts, total: ringPts + timePts + breathPts + softPts };
+  return {
+    ringPts, stampPts, timePts, breathPts, softPts,
+    total: ringPts + stampPts + timePts + breathPts + softPts,
+  };
+}
+
+/**
+ * Did the glider's path this step collect the route's golden postmark?
+ * Same swept-disc test as the rings, a touch more forgiving: the stamp is
+ * a detour prize, not a gate, so brushing its glow counts.
+ */
+export function stampHit(level, x0, y0, x1, y1) {
+  if (!level.stamp) return false;
+  const dx = x1 - x0, dy = y1 - y0;
+  const len2 = dx * dx + dy * dy || 1;
+  const u = clamp(((level.stamp.x - x0) * dx + (level.stamp.y - y0) * dy) / len2, 0, 1);
+  const d = Math.hypot(level.stamp.x - (x0 + u * dx), level.stamp.y - (y0 + u * dy));
+  return d < 38;
+}
+
+/**
+ * How much energy the glider holds, as height plus speed traded for height:
+ * the number a shepherd actually manages, since painted wind only ever
+ * moves energy between the two. HUD shows it as one honest bar.
+ */
+export function energyHeight(s) {
+  return s.y + (s.airspeed * s.airspeed) / (2 * GRAVITY);
+}
+
+/** Glide ratio right now: metres forward per metre down, capped for display. */
+export function glideRatio(s) {
+  if (s.vy >= -0.15) return 99;
+  return clamp(s.vx / -s.vy, 0, 99);
 }
 
 /** 1 star for delivering; +1 for most rings; +1 for par time and breath. */

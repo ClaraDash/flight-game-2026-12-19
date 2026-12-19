@@ -53,10 +53,15 @@ const SHEPHERD = {
   starsPerRoute: 3,
   systems: ['paint-the-wind gusts (drag or arrows/WASD)', 'breath meter: painting spends, gliding restores',
     'real glider physics: lift, drag, stall, overspeed', 'thermals, sink, canyon gates, storm fronts, headwind ridge lift',
-    'golden rings + mail drop over the village green', 'ALT / SPEED / HDG HUD with compass strip and lit dials',
-    'approach guidance and route progress strip', 'WebAudio wind rush and synth effects'],
+    'mountain-wave lift downwind of the peaks', 'braided gusts: fresh strokes over fresh strokes carry further',
+    'golden rings + one postmark stamp per route + mail drop over the village green',
+    'ALT / SPEED / HDG HUD with compass strip, lit dials and a wind rose',
+    'energy-height and glide-ratio readouts', 'approach guidance and route progress strip',
+    'living sky: bird flocks, balloon, rival glider, windmills, kite, fireflies, aurora',
+    'shepherd logbook: career stats, 12 achievements, per-route bests',
+    'WebAudio wind rush, birdsong and synth effects'],
   requiredGameFiles: ['index.html', 'style.css', 'src/rng.js', 'src/levels.js', 'src/physics.js',
-    'src/render.js', 'src/sound.js', 'src/selftest.js', 'src/app.js'],
+    'src/render.js', 'src/sky.js', 'src/logbook.js', 'src/sound.js', 'src/selftest.js', 'src/app.js'],
   expectedScreenshots: 4,
 } as const;
 

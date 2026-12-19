@@ -2,8 +2,9 @@
 // They fly the real physics: still-air glide, stall, painted gusts, the mail
 // drop, and a crude autopilot that paints wind the way a player would and
 // must deliver on the opening routes and reach the village on all eight.
-import { LEVELS, PALETTES, terrainHeight, villageX } from './levels.js';
-import { ageGusts, mailDrop, makeGust, newFlight, paintedWind, ringHit, starRating, stepGlider, touchdown } from './physics.js';
+import { LEVELS, PALETTES, ambientWind, terrainHeight, villageX } from './levels.js';
+import { ageGusts, energyHeight, glideRatio, mailDrop, makeGust, newFlight, paintedWind, ringHit, stampHit, starRating, stepGlider, touchdown } from './physics.js';
+import { ACHIEVEMENTS, emptyLog, logSummary, recordFlight, shepherdRank } from './logbook.js';
 
 function autopilot(level) {
   const s = newFlight(level);
@@ -94,6 +95,61 @@ export function runSelfTests() {
     starRating(L1, { delivered: true, rings: L1.rings.length, time: L1.par - 5, breathUsed: 10 }) === 3 &&
     starRating(L1, { delivered: true, rings: 0, time: 999, breathUsed: 9999 }) === 1 &&
     starRating(L1, { delivered: false, rings: 9, time: 1, breathUsed: 1 }) === 0);
+
+  // Golden postmarks: one per route, floating clear, collectable by a pass.
+  check('every route hides one postmark stamp clear of the terrain',
+    LEVELS.every((l) => l.stamp && l.stamp.y > terrainHeight(l, l.stamp.x) + 45
+      && l.stamp.x > 400 && l.stamp.x < villageX(l)));
+  check('stamp hit detection is swept and forgiving',
+    stampHit(L1, L1.stamp.x - 90, L1.stamp.y, L1.stamp.x + 90, L1.stamp.y)
+    && !stampHit(L1, L1.stamp.x - 90, L1.stamp.y + 120, L1.stamp.x + 90, L1.stamp.y + 120));
+
+  // Mountain wave: downwind of a canyon peak the air alternates lift/sink.
+  // Sampled on a thermal-free copy so the wave stands alone.
+  const canyon = { ...LEVELS[3], thermals: [], sinks: [] };
+  let waveUp = -99, waveDown = 99;
+  for (let x = 1750 + 80; x < 1750 + 1100; x += 20) {
+    const w = ambientWind(canyon, x, 430, 0);
+    waveUp = Math.max(waveUp, w.y);
+    waveDown = Math.min(waveDown, w.y);
+  }
+  check(`mountain wave alternates past the gates (${waveDown.toFixed(1)}..${waveUp.toFixed(1)} m/s)`,
+    waveUp > 0.8 && waveDown < -0.8);
+
+  // Braided gusts: painting over fresh strokes carries further.
+  const single = [makeGust(0, 0, 120, 0, 0, 11)];
+  const braided = [makeGust(0, 0, 120, 0, 0, 11), makeGust(0, 6, 120, 6, 0, 11),
+    makeGust(0, -6, 120, -6, 0, 11)];
+  check('braided fresh gusts out-carry a single stroke',
+    paintedWind(braided, 60, 0).y > paintedWind(single, 60, 0).y * 1.08);
+
+  // Energy height and glide ratio read the flight honestly.
+  const energy = newFlight(L1);
+  check('energy height trades speed for altitude',
+    energyHeight(energy) > energy.y + 15 && energyHeight(energy) < energy.y + 26);
+  check('glide ratio: climbing reads as unbounded, sinking as a ratio',
+    glideRatio({ vx: 20, vy: 1.5 }) === 99
+    && glideRatio({ vx: 20, vy: -2.5 }) > 7.5 && glideRatio({ vx: 20, vy: -2.5 }) < 8.5);
+
+  // Logbook: flights accumulate, achievements unlock once, ranks climb.
+  const log = emptyLog();
+  const first = recordFlight(log, {
+    levelId: 1, result: 'delivered', delivered: true, rings: 4, ringsTotal: 4,
+    stamp: true, stars: 3, scoreTotal: 2400, breathUsed: 200, breathPar: 480, softness: 0.95,
+  });
+  const again = recordFlight(log, {
+    levelId: 1, result: 'delivered', delivered: true, rings: 4, ringsTotal: 4,
+    stamp: true, stars: 3, scoreTotal: 2100, breathUsed: 200, breathPar: 480, softness: 0.95,
+  });
+  check('logbook records flights and unlocks each achievement once',
+    log.flights === 2 && log.deliveries === 2 && log.stamps === 1
+    && first.length >= 4 && again.length === 0
+    && log.bestScore[1] === 2400);
+  check('logbook summary and rank follow the career',
+    logSummary(log).deliveryRate === 100
+    && ACHIEVEMENTS.length === 12
+    && shepherdRank(log).includes('Apprentice')
+    && shepherdRank(emptyLog()).includes('New Shepherd'));
 
   // The autopilot paints wind like a player: it must deliver on most routes
   // and at least reach the village on every one (no route is impossible).

@@ -14,12 +14,16 @@
 - **Breath （气息）** — painting spends it, gliding restores it, running dry leaves you winded. Short strokes in a storm, long ribbons in a calm valley: the meter turns weather into decisions.
 - **A real glider** — lift from forward airspeed, drag, stall when too slow, overspeed strain when too fast, angle-of-attack damping in dives and climbs. You cannot throttle out of trouble; you can only make better air.
 - **The mail drop** — delivery is a low pass over the village green (below 90 m, under 130 km/h) or a gentle landing on it. Approach guidance, a beacon column and landing flags mark the drop; too high or too fast and the letter stays in the satchel.
+- **Golden postmarks** — one perforated stamp hides off the racing line on every route, high over a thermal or past a stone gate. Thread it for +400 and a page in the logbook; mountain-wave lift downwind of the peaks is how you get up there.
+- **Braided gusts** — painting fresh strokes over still-fresh strokes braids them into a stronger current. Keep painting the same ribbon and the air carries further than any single stroke.
 
 ## What's inside
 
 - **8 mail routes, 39 rings, 24 stars** — Dawn Post 晨光邮路 (tutorial valley), Thermal Fields 热气流原野 (free lift, circling birds), The Long Sink 长沉谷 (descending air), Canyon Run 峡谷穿行 (rings in the stone gates at dusk), Storm Front 风暴前线 (rain, lightning, turbulence), Night Mail 夜航信使 (moonlight, lit windows, glowing painted wind), Headwind Ridge 逆风山脊 (ridge lift), The Shepherd's Trial 驭风试炼 (everything, at ember dusk). Three stars per route: deliver, thread most rings, beat par time and breath.
-- **Flight instruments, lit** — ALTITUDE / AIRSPEED / VERT SPEED readouts, a live compass strip with HDG, and an altimeter / airspeed / variometer dial cluster; route progress strip with ring and village markers; stall, overspeed and approach warnings.
-- **Full game shell** — title, route cards with stars and pars, help, pause, victory with score breakdown, forced-landing / crash / lost endings with advice, restart, mute. Mouse, touch and keyboard (arrows/WASD blow wind, P pause, R restart, M mute, H help). WebAudio synth: wind rush that follows airspeed, ring chimes, stall warning, thunder, delivery fanfare.
+- **Flight instruments, lit** — ALTITUDE / AIRSPEED / VERT SPEED readouts, a live compass strip with HDG, an altimeter / airspeed / variometer dial cluster, and a wind rose showing the total air at the wing — weather plus everything you painted — with glide ratio and energy height beneath it. Route progress strip with ring, postmark and village markers; stall, overspeed and approach warnings.
+- **The shepherd's logbook** — every flight written down: career totals, per-route best scores and postmark ticks, and twelve achievements (First Letter, Storm Rider, Night Owl, Grand Shepherd…) that toast in as parchment slips when earned. Press L.
+- **A living sky** — migrating bird flocks, a striped balloon on the thermal lanes, a rival mail glider working the next valley, ridge windmills, chimney smoke, a child's kite over the green, fireflies at dusk, aurora and shooting stars on the night route, a rainbow over the storm.
+- **Full game shell** — title, route cards with stars and pars, help, pause, victory with score breakdown, forced-landing / crash / lost endings with advice, restart, mute. Mouse, touch and keyboard (arrows/WASD blow wind, P pause, R restart, L logbook, M mute, H help). WebAudio synth: wind rush that follows airspeed, ring chimes, postmark thump, achievement post-horn, distant birdsong, thunder, delivery fanfare.
 - **Procedural world** — layered parallax ridges, pine forests, snow caps, launch tower with windsock, lit village houses and church tower, dawn/day/dusk/storm/night palettes. Offline, no network requests, no assets.
 
 ## Run it
@@ -36,6 +40,8 @@ Any static file server pointed at `game/` works too; the game makes no network r
 - `game/src/levels.js` — the 8 routes as data: terrain, thermals, sink, storms, rings, palettes
 - `game/src/physics.js` — pure glider physics: lift/drag/stall, painted-gust wind field, mail drop, scoring
 - `game/src/render.js` — procedural canvas painting: sky, ridges, terrain, village, wind ribbons, the glider
+- `game/src/sky.js` — the living sky: flocks, balloon, rival glider, windmills, kite, aurora, postmark stamps
+- `game/src/logbook.js` — career log, twelve achievements, logbook screen and achievement toasts
 - `game/src/app.js` — state, paint-the-wind input, HUD instruments, title/routes/help/pause/end screens
 - `game/src/sound.js`, `game/src/rng.js`, `game/src/selftest.js` — synth audio, seeded RNG, shared self-tests
 - `main.ts` / `vendor/makefun-game.ts` — make.fun dossier hand-in (kit starter plus a Wind Shepherd preflight)
