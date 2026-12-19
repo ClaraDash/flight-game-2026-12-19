@@ -10,6 +10,7 @@ import { clamp, makeRng } from './rng.js';
 import { initSound, isMuted, setWindSound, sfx, toggleMute } from './sound.js';
 import { runSelfTests } from './selftest.js';
 import { drawAchievementToast, drawLogbook, loadLog, recordFlight, shepherdRank } from './logbook.js';
+import { drawBriefing } from './briefing.js';
 
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
@@ -42,7 +43,7 @@ function saveStars() {
   try { localStorage.setItem('wind-shepherd-stars', JSON.stringify(G.stars)); } catch { /* private mode */ }
 }
 
-function startRoute(level) {
+function startRoute(level, skipBriefing = false) {
   G.level = level;
   G.flight = newFlight(level);
   G.cam = { x: G.flight.x + 60, y: G.flight.y - 30 };
@@ -50,7 +51,10 @@ function startRoute(level) {
   G.ringsTaken = level.rings.map(() => false);
   G.breath = 100; G.breathUsed = 0; G.breathLock = false;
   G.rings = 0; G.stampTaken = false; G.time = 0; G.score = 0; G.result = null; G.endTimer = 0; G.stats = null;
-  G.screen = 'play'; G.overlay = null; G.warning = ''; G.hint = level.hint;
+  // A shepherd reads the sky first: the briefing board before every launch,
+  // except restarts and screenshot presets, which go straight to the air.
+  G.screen = (skipBriefing || SHOT) ? 'play' : 'briefing';
+  G.overlay = null; G.warning = ''; G.hint = level.hint;
   seedMotes(level.seed);
 }
 
@@ -292,7 +296,7 @@ window.addEventListener('keydown', (e) => {
   G.keys.add(e.code);
   if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) e.preventDefault();
   if (e.code === 'KeyM') toggleMute();
-  if (e.code === 'KeyR' && (G.screen === 'play' || G.screen === 'end')) startRoute(G.level);
+  if (e.code === 'KeyR' && (G.screen === 'play' || G.screen === 'end')) startRoute(G.level, true);
   if ((e.code === 'Escape' || e.code === 'KeyP')) {
     if (G.overlay) G.overlay = null;
     else if (G.screen === 'play' && !G.result) G.overlay = 'pause';
@@ -304,7 +308,8 @@ window.addEventListener('keydown', (e) => {
     if (G.screen === 'title') G.titleScene = false;
   }
   if (e.code === 'Enter' || e.code === 'Space') {
-    if (G.screen === 'title' && !G.overlay) startRoute(LEVELS[0]);
+    if (G.screen === 'briefing') G.screen = 'play';
+    else if (G.screen === 'title' && !G.overlay) startRoute(LEVELS[0]);
     else if (G.screen === 'end') nextRoute();
     else if (G.overlay) G.overlay = null;
   }
@@ -928,6 +933,12 @@ function frame(now) {
     drawWorld(ctx, G, t);
     drawLogbook(ctx, G.log, LEVELS, G.stars);
     button(520, 656, 240, 48, '← BACK', () => { G.screen = 'title'; G.titleScene = false; }, { size: 17 });
+  } else if (G.screen === 'briefing') {
+    drawWorld(ctx, G, t);
+    drawBriefing(ctx, G.level, t);
+    button(490, 636, 300, 56, '✈  LAUNCH 起飞', () => { G.screen = 'play'; }, { primary: true, size: 20 });
+    button(16, 14, 118, 42, 'ROUTES', () => { G.screen = 'routes'; }, { size: 15 });
+    button(1146, 14, 118, 42, 'TITLE', () => { G.screen = 'title'; G.titleScene = false; }, { size: 15 });
   } else if (G.screen === 'play') {
     if (!G.frozen) updatePlay(dt, t);
     drawWorld(ctx, G, t);
@@ -952,6 +963,7 @@ if (SHOT) {
   if (SHOT === 'routes') { G.screen = 'routes'; G.titleScene = true; setupShot(1); G.screen = 'routes'; G.shotSlogan = false; }
   else if (SHOT === 'help') { setupShot(1); G.shotSlogan = false; G.overlay = 'help'; }
   else if (SHOT === 'logbook') { setupShot(1); G.shotSlogan = false; G.screen = 'logbook'; }
+  else if (SHOT === 'briefing') { setupShot(4); G.shotSlogan = false; G.screen = 'briefing'; }
   else if (SHOT === 'title') { G.frozen = true; G.frozenT = 6.4; }
   else setupShot(Number(SHOT));
 }

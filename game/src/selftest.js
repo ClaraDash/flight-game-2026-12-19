@@ -5,6 +5,7 @@
 import { LEVELS, PALETTES, ambientWind, terrainHeight, villageX } from './levels.js';
 import { ageGusts, energyHeight, glideRatio, mailDrop, makeGust, newFlight, paintedWind, ringHit, stampHit, starRating, stepGlider, touchdown } from './physics.js';
 import { ACHIEVEMENTS, emptyLog, logSummary, recordFlight, shepherdRank } from './logbook.js';
+import { forecast, postmarkHint, routeSummary, windWord } from './briefing.js';
 
 function autopilot(level) {
   const s = newFlight(level);
@@ -150,6 +151,25 @@ export function runSelfTests() {
     && ACHIEVEMENTS.length === 12
     && shepherdRank(log).includes('Apprentice')
     && shepherdRank(emptyLog()).includes('New Shepherd'));
+
+  // Briefing board: the forecast is computed from the level data itself,
+  // so it can never promise lift that is not there.
+  check('briefing forecast names every route\'s real weather',
+    LEVELS.every((l) => {
+      const heads = forecast(l).map((f) => f.head);
+      return heads.includes('The wind today')
+        && (l.thermals.length === 0 || heads.includes('Thermal lanes'))
+        && (!(l.storms || []).length || heads.includes('Storm band'))
+        && (!l.peaks?.length || heads.includes('Stone gates'));
+    }));
+  check('postmark hints guide without giving coordinates',
+    LEVELS.every((l) => {
+      const hint = postmarkHint(l);
+      return hint.length > 30 && !/\d{3,}/.test(hint);
+    }));
+  check('wind words and route summaries read like a forecast',
+    windWord(0).includes('breeze') && windWord(4).includes('hard headwind')
+    && routeSummary(LEVELS[0]).includes('par 1:35'));
 
   // The autopilot paints wind like a player: it must deliver on most routes
   // and at least reach the village on every one (no route is impossible).

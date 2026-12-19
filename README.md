@@ -16,6 +16,7 @@
 - **The mail drop** — delivery is a low pass over the village green (below 90 m, under 130 km/h) or a gentle landing on it. Approach guidance, a beacon column and landing flags mark the drop; too high or too fast and the letter stays in the satchel.
 - **Golden postmarks** — one perforated stamp hides off the racing line on every route, high over a thermal or past a stone gate. Thread it for +400 and a page in the logbook; mountain-wave lift downwind of the peaks is how you get up there.
 - **Braided gusts** — painting fresh strokes over still-fresh strokes braids them into a stronger current. Keep painting the same ribbon and the air carries further than any single stroke.
+- **The pre-flight briefing** — before every launch, a board reads the sky for you: forecast computed from the route's own weather data (thermal lanes, sink pools, stone gates, the storm band, today's headwind), a profile strip of the whole valley, and a sealed hint for where the postmark hangs — by what it hangs near, never by coordinates.
 
 ## What's inside
 
@@ -42,6 +43,7 @@ Any static file server pointed at `game/` works too; the game makes no network r
 - `game/src/render.js` — procedural canvas painting: sky, ridges, terrain, village, wind ribbons, the glider
 - `game/src/sky.js` — the living sky: flocks, balloon, rival glider, windmills, kite, aurora, postmark stamps
 - `game/src/logbook.js` — career log, twelve achievements, logbook screen and achievement toasts
+- `game/src/briefing.js` — pre-flight briefing board: forecast, route profile strip, postmark hints
 - `game/src/app.js` — state, paint-the-wind input, HUD instruments, title/routes/help/pause/end screens
 - `game/src/sound.js`, `game/src/rng.js`, `game/src/selftest.js` — synth audio, seeded RNG, shared self-tests
 - `main.ts` / `vendor/makefun-game.ts` — make.fun dossier hand-in (kit starter plus a Wind Shepherd preflight)

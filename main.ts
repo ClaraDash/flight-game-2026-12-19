@@ -59,9 +59,11 @@ const SHEPHERD = {
     'energy-height and glide-ratio readouts', 'approach guidance and route progress strip',
     'living sky: bird flocks, balloon, rival glider, windmills, kite, fireflies, aurora',
     'shepherd logbook: career stats, 12 achievements, per-route bests',
+    'pre-flight briefing board: forecast, route profile, postmark hint',
     'WebAudio wind rush, birdsong and synth effects'],
   requiredGameFiles: ['index.html', 'style.css', 'src/rng.js', 'src/levels.js', 'src/physics.js',
-    'src/render.js', 'src/sky.js', 'src/logbook.js', 'src/sound.js', 'src/selftest.js', 'src/app.js'],
+    'src/render.js', 'src/sky.js', 'src/logbook.js', 'src/briefing.js', 'src/sound.js',
+    'src/selftest.js', 'src/app.js'],
   expectedScreenshots: 4,
 } as const;
 
@@ -75,6 +77,39 @@ const SHEPHERD_ROUTES = [
   { name: 'Night Mail 夜航信使', km: 3.1, rings: 5, par: 125 },
   { name: 'Headwind Ridge 逆风山脊', km: 3.5, rings: 5, par: 150 },
   { name: "The Shepherd's Trial 驭风试炼", km: 4.3, rings: 6, par: 185 },
+] as const;
+
+/**
+ * The golden postmarks, one hidden off the racing line of every route.
+ * Coordinates mirror the stamp field in game/src/levels.js; the briefing
+ * board hints at each by what it hangs near, and the logbook ticks them
+ * off as they are collected. A stamp inside the terrain or past the
+ * village would be a lie the title tells, so the preflight checks both.
+ */
+const SHEPHERD_POSTMARKS = [
+  { route: 'Dawn Post', x: 1450, y: 398, hangsNear: 'above the second thermal lane' },
+  { route: 'Thermal Fields', x: 1830, y: 436, hangsNear: 'high over the strongest thermal' },
+  { route: 'The Long Sink', x: 1520, y: 416, hangsNear: 'over the sink pool, where nobody lingers' },
+  { route: 'Canyon Run', x: 1750, y: 478, hangsNear: 'past the first stone gate, on the wave crest' },
+  { route: 'Storm Front', x: 2250, y: 438, hangsNear: 'inside the storm band itself' },
+  { route: 'Night Mail', x: 1980, y: 412, hangsNear: 'in the aurora light, off the ring line' },
+  { route: 'Headwind Ridge', x: 2150, y: 456, hangsNear: 'where the ridge lift runs strongest' },
+  { route: "The Shepherd's Trial", x: 2820, y: 446, hangsNear: 'beyond the last gate, the final detour' },
+] as const;
+
+/** Points a collected postmark adds, mirrored from physics flightScore. */
+const POSTMARK_POINTS = 400;
+
+/**
+ * The twelve logbook achievements by name, mirrored from
+ * game/src/logbook.js. The preflight only counts them — the predicates
+ * live with the career log — but a thirteenth name appearing here without
+ * a predicate there would promise the player a medal that never lands.
+ */
+const SHEPHERD_ACHIEVEMENTS = [
+  'First Letter', 'Postmark Hunter', 'Breath Miser', 'Night Owl',
+  'Full Satchel', 'Valley Postmaster', 'Ring Threader', 'Soft Hands',
+  'Storm Rider', 'Ridge Runner', 'Three-Star Shepherd', 'Grand Shepherd',
 ] as const;
 
 /**
@@ -93,12 +128,28 @@ function shepherdPreflight(outputDir: string): string[] {
   }
   const missing = SHEPHERD.requiredGameFiles.filter((rel) => !existsSync(join(outputDir, 'game', rel)));
   if (missing.length > 0) throw new Error(`Wind Shepherd: hand-in is missing game files: ${missing.join(', ')}`);
+  if (SHEPHERD_POSTMARKS.length !== SHEPHERD.routes) {
+    throw new Error(`Wind Shepherd: ${SHEPHERD_POSTMARKS.length} postmarks for ${SHEPHERD.routes} routes`);
+  }
+  for (const [i, stamp] of SHEPHERD_POSTMARKS.entries()) {
+    const routeKm = SHEPHERD_ROUTES[i]!.km * 1000;
+    if (stamp.x < 400 || stamp.x > routeKm) {
+      throw new Error(`Wind Shepherd: the ${stamp.route} postmark at ${stamp.x} m is off its route`);
+    }
+    if (stamp.y < 300 || stamp.y > 520) {
+      throw new Error(`Wind Shepherd: the ${stamp.route} postmark at ${stamp.y} m is not a detour worth painting for`);
+    }
+  }
+  if (SHEPHERD_ACHIEVEMENTS.length !== 12) {
+    throw new Error(`Wind Shepherd: logbook promises ${SHEPHERD_ACHIEVEMENTS.length} achievements, not 12`);
+  }
   const shots = readdirSync(join(outputDir, 'screenshots')).filter((name) => !name.startsWith('.')).sort();
   const notes = [
     `${SHEPHERD.titleZh} ${SHEPHERD.titleEn}: ${SHEPHERD.mechanism} (${SHEPHERD.routes} routes, ${totalRings} rings, ${SHEPHERD.routes * SHEPHERD.starsPerRoute} stars)`,
     `routes: ${SHEPHERD_ROUTES.map((r) => `${r.name} ${r.km}km/par ${r.par}s`).join(' · ')}`,
     `systems: ${SHEPHERD.systems.join(' · ')}`,
     `game files present: ${SHEPHERD.requiredGameFiles.length}/${SHEPHERD.requiredGameFiles.length}; screenshots: ${shots.length} (${shots.join(', ')})`,
+    `postmarks: ${SHEPHERD_POSTMARKS.length} hidden stamps at +${POSTMARK_POINTS} each; logbook achievements: ${SHEPHERD_ACHIEVEMENTS.length}`,
   ];
   if (shots.length !== SHEPHERD.expectedScreenshots) notes.push(`warning: expected ${SHEPHERD.expectedScreenshots} screenshots, found ${shots.length}`);
   return notes;
