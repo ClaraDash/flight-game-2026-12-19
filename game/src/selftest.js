@@ -6,6 +6,7 @@ import { LEVELS, PALETTES, ambientWind, terrainHeight, villageX } from './levels
 import { ageGusts, energyHeight, glideRatio, mailDrop, makeGust, newFlight, paintedWind, ringHit, stampHit, starRating, stepGlider, touchdown } from './physics.js';
 import { ACHIEVEMENTS, emptyLog, logSummary, recordFlight, shepherdRank } from './logbook.js';
 import { difficultyFeathers, forecast, postmarkHint, routeSummary, windWord } from './briefing.js';
+import { DEFAULT_VIEW, chaseGustVelocity, chaseProject, chaseRingRadius, gliderScreenPos, nextView } from './chase.js';
 
 function autopilot(level) {
   const s = newFlight(level);
@@ -175,6 +176,31 @@ export function runSelfTests() {
     && difficultyFeathers(LEVELS[7]).feathers >= 4
     && LEVELS.every((l) => difficultyFeathers(l).feathers >= 1
       && difficultyFeathers(l).feathers <= 5));
+
+  // Chase camera: rings shrink monotonically with distance, higher points
+  // project higher, the glider stays framed, and C toggles the two views.
+  const radii = [0, 150, 400, 1000, 2000].map((dz) => chaseRingRadius(dz));
+  check('chase rings shrink monotonically with distance ahead',
+    radii.every((r, i) => i === 0 || r < radii[i - 1]) && radii[1] > 55 && radii[4] < 24);
+  const chaseFlight = { ...newFlight(L1), x: 1000, y: 330, vy: 0, pitch: 0, windY: 0 };
+  const nearRing = chaseProject(chaseFlight, 1220, 300, 0);
+  const farRing = chaseProject(chaseFlight, 2000, 300, 0);
+  const highPoint = chaseProject(chaseFlight, 1400, 430, 0);
+  const lowPoint = chaseProject(chaseFlight, 1400, 180, 0);
+  check('chase projection centres the route and lifts altitude up-screen',
+    Math.abs(nearRing.sx - 640) < 1 && farRing.scale < nearRing.scale
+    && highPoint.sy < lowPoint.sy && nearRing.sy > 200 && nearRing.sy < 620);
+  check('chase glider stays in frame across climb, dive and painted lift',
+    [-8, -3, 0, 3, 8].every((vy) => {
+      const pos = gliderScreenPos({ ...chaseFlight, vy, windY: vy * 1.4 }, 2);
+      return pos.x > 330 && pos.x < 950 && pos.y > 330 && pos.y < 580;
+    }));
+  check('chase is the default view and C toggles chase/side',
+    DEFAULT_VIEW === 'chase' && nextView('chase') === 'side' && nextView('side') === 'chase');
+  check('chase drags map to wind: up lifts, down sinks, right tailwinds, left headwinds',
+    chaseGustVelocity(0, -60).vy > 8 && chaseGustVelocity(0, 60).vy < -8
+    && chaseGustVelocity(70, 0).vx > 10 && chaseGustVelocity(-70, 0).vx < -4
+    && chaseGustVelocity(40, -40).vx > 0 && chaseGustVelocity(40, -40).vy > 0);
 
   // The autopilot paints wind like a player: it must deliver on most routes
   // and at least reach the village on every one (no route is impossible).

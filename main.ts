@@ -51,7 +51,8 @@ const SHEPHERD = {
   mechanism: "You don't fly the plane. You fly the wind.",
   routes: 8,
   starsPerRoute: 3,
-  systems: ['paint-the-wind gusts (drag or arrows/WASD)', 'breath meter: painting spends, gliding restores',
+  systems: ['chase camera behind the glider over valley terrain, C toggles the side view',
+    'paint-the-wind gusts (drag or arrows/WASD)', 'breath meter: painting spends, gliding restores',
     'real glider physics: lift, drag, stall, overspeed', 'thermals, sink, canyon gates, storm fronts, headwind ridge lift',
     'mountain-wave lift downwind of the peaks', 'braided gusts: fresh strokes over fresh strokes carry further',
     'golden rings + one postmark stamp per route + mail drop over the village green',
@@ -62,7 +63,7 @@ const SHEPHERD = {
     'pre-flight briefing board: forecast, route profile, postmark hint',
     'WebAudio wind rush, birdsong and synth effects'],
   requiredGameFiles: ['index.html', 'style.css', 'src/rng.js', 'src/levels.js', 'src/physics.js',
-    'src/render.js', 'src/sky.js', 'src/logbook.js', 'src/briefing.js', 'src/sound.js',
+    'src/render.js', 'src/chase.js', 'src/sky.js', 'src/logbook.js', 'src/briefing.js', 'src/sound.js',
     'src/selftest.js', 'src/app.js'],
   expectedScreenshots: 4,
 } as const;

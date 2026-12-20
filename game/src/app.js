@@ -11,6 +11,7 @@ import { initSound, isMuted, setWindSound, sfx, toggleMute } from './sound.js';
 import { runSelfTests } from './selftest.js';
 import { drawAchievementToast, drawLogbook, loadLog, recordFlight, shepherdRank } from './logbook.js';
 import { drawBriefing } from './briefing.js';
+import { DEFAULT_VIEW, chaseGustVelocity, drawChase, nextView } from './chase.js';
 
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
@@ -34,6 +35,7 @@ const G = {
   warning: '', warningT: 0, hint: '', frozen: false, frozenT: 0,
   stars: loadStars(), buttons: [], hover: null, stallBeep: 0, thunderT: 0,
   titleT: 0,
+  view: DEFAULT_VIEW, // 'chase' (behind the glider) | 'side' — C toggles
 };
 
 function loadStars() {
@@ -246,6 +248,17 @@ function setWarning(text, hold = 0.3) {
   if (G.warningT <= 0 || hold > 0.5) { G.warning = text; G.warningT = hold; }
 }
 
+function toggleView() {
+  G.view = nextView(G.view);
+  setWarning(G.view === 'chase' ? '🎥 CHASE CAM — C FOR SIDE VIEW' : '🎥 SIDE VIEW — C FOR CHASE CAM', 1.4);
+}
+
+/** Play/end scene in the chosen camera; menus keep the side composition. */
+function drawScene(t) {
+  if (G.view === 'chase') drawChase(ctx, G, t);
+  else drawWorld(ctx, G, t);
+}
+
 // ---------- painting input ----------
 function pointerPos(e) {
   const rect = canvas.getBoundingClientRect();
@@ -272,6 +285,29 @@ canvas.addEventListener('pointermove', (e) => {
   const now = performance.now();
   const distPx = Math.hypot(sx - G.lastPointer.sx, sy - G.lastPointer.sy);
   if (distPx < 15) return;
+  if (G.view === 'chase') {
+    // Chase painting: the drag itself is the wind around the glider —
+    // up for lift beneath it, down for sink above it, right for a
+    // tailwind, left for a headwind. Same gusts, same breath.
+    const { vx, vy } = chaseGustVelocity(sx - G.lastPointer.sx, sy - G.lastPointer.sy);
+    const f = G.flight;
+    const speed = Math.hypot(vx, vy) || 1;
+    const cx = f.x + clamp(-vx * 4, -62, 62);
+    const cy = f.y + clamp(-vy * 4.5, -56, 56);
+    // The stroke lies across the wind it makes — a horizontal ribbon under
+    // the glider for lift, a vertical sheet behind it for a tailwind —
+    // the same geometry the keyboard gusts use.
+    const ux = vy / speed, uy = -vx / speed;
+    if (!G.breathLock && G.breath > 0) {
+      const gust = makeGust(cx - ux * 46, cy - uy * 46, cx + ux * 46, cy + uy * 46, vx, vy);
+      gust.lat = clamp((sx - VIEW_W / 2) / (VIEW_W / 2), -1, 1) * 130;
+      G.gusts.push(gust);
+      spendBreath(distPx * 0.045);
+      if (Math.random() < 0.25) sfx.gust();
+    }
+    G.lastPointer = { sx, sy, t: now, wx: [f.x, f.y] };
+    return;
+  }
   const [wx, wy] = unproject(G.cam, sx, sy);
   const [lx, ly] = G.lastPointer.wx;
   const dt = Math.max((now - G.lastPointer.t) / 1000, 0.016);
@@ -296,6 +332,7 @@ window.addEventListener('keydown', (e) => {
   G.keys.add(e.code);
   if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) e.preventDefault();
   if (e.code === 'KeyM') toggleMute();
+  if (e.code === 'KeyC' || e.code === 'KeyV') toggleView();
   if (e.code === 'KeyR' && (G.screen === 'play' || G.screen === 'end')) startRoute(G.level, true);
   if ((e.code === 'Escape' || e.code === 'KeyP')) {
     if (G.overlay) G.overlay = null;
@@ -482,7 +519,7 @@ function drawHUD(t) {
   ctx.save();
   ctx.beginPath(); ctx.roundRect(460, 20, 360, 40, 8); ctx.clip();
   ctx.font = `800 15px ${FONT}`; ctx.textAlign = 'center';
-  const pxPerDeg = 3.4;
+  const pxPerDeg = 3.05;
   for (let d = -70; d <= 70; d += 5) {
     const deg = ((Math.round(heading / 5) * 5 + d) % 360 + 360) % 360;
     const x = 640 + (deg - heading > 180 ? deg - heading - 360 : deg - heading < -180 ? deg - heading + 360 : deg - heading) * pxPerDeg;
@@ -566,11 +603,13 @@ function drawHUD(t) {
     ctx.fillStyle = G.warning.includes('RING') ? '#aef2c0' : '#ffb84d';
     ctx.fillText(G.warning, 640, 169);
   }
+  // Camera toggle, bottom-right under the wind rose.
+  button(1092, 626, 172, 36, G.view === 'chase' ? '🎥 CHASE · C' : '🎥 SIDE · C', () => toggleView(), { size: 15 });
   // Hint + controls line.
   ctx.textAlign = 'right'; ctx.fillStyle = 'rgba(235,245,255,0.88)'; ctx.font = `600 14.5px ${FONT}`;
-  ctx.fillText(G.hint, 1264, 668);
+  ctx.fillText(G.hint, 1264, 684);
   ctx.fillStyle = 'rgba(210,230,250,0.66)'; ctx.font = `600 13px ${FONT}`;
-  ctx.fillText(`Drag paint wind · Arrows blow · P pause · R restart · M ${isMuted() ? 'unmute' : 'mute'}`, 1264, 692);
+  ctx.fillText(`Drag paint wind · C chase/side · P pause · R restart · M ${isMuted() ? 'unmute' : 'mute'}`, 1264, 706);
 }
 
 function drawTitle(t) {
@@ -606,6 +645,8 @@ function drawTitle(t) {
     'the green to drop the letter.',
   ];
   lines.forEach((line, i) => ctx.fillText(line, 56, 402 + i * 26));
+  ctx.fillStyle = '#ffd76a'; ctx.font = `700 16px ${FONT}`;
+  ctx.fillText('🎥 Chase camera behind the glider — press C for the side view.', 56, 512);
   button(56, 530, 252, 58, '▶  FLY ROUTE 1', () => startRoute(LEVELS[0]), { primary: true, size: 21 });
   button(324, 530, 196, 58, 'ROUTES 航线', () => { G.screen = 'routes'; });
   button(56, 604, 196, 50, 'HOW TO PLAY', () => { G.overlay = 'help'; }, { size: 17 });
@@ -727,7 +768,7 @@ function drawHelp() {
     ['🏠 DELIVER', 'Skim the village green below 90 m, slower than 130 km/h,', 'to drop the mail — or land gently on the green.'],
     ['♨ ▼ ⛈', 'Thermals lift for free (follow the birds). Blue streaks are', 'sink. Storms shove you around; short strokes survive them.'],
     ['⚠ STALL', 'Too slow and the wing lets go. Paint a tailwind or dive', 'to rebuild airspeed. Watch ALT / SPEED / HDG on the HUD.'],
-    ['⌨ KEYS', 'Arrows / WASD blow wind · P pause · R restart · M mute · H help'],
+    ['⌨ KEYS', 'Arrows / WASD blow wind · C chase / side camera', 'P pause · R restart · M mute · H help · L logbook'],
   ];
   let y = 172;
   for (const [head, ...lines] of rows) {
@@ -736,7 +777,7 @@ function drawHelp() {
     ctx.fillText(head, 340, y);
     ctx.fillStyle = 'rgba(235,245,255,0.95)'; ctx.font = `600 15.5px ${FONT}`;
     lines.forEach((line, i) => ctx.fillText(line, 486, y + i * 21));
-    y += lines.length * 21 + 15;
+    y += lines.length * 21 + 12;
   }
   button(520, 606, 240, 54, 'GOT IT ✓', () => { G.overlay = null; }, { primary: true });
 }
@@ -755,7 +796,7 @@ function drawPause() {
 }
 
 function drawEnd(t) {
-  drawWorld(ctx, G, t);
+  drawScene(t);
   const level = G.level, stats = G.stats;
   ctx.fillStyle = 'rgba(5,12,24,0.55)'; ctx.fillRect(0, 0, VIEW_W, VIEW_H);
   panel(360, 92, 560, 536, 0.94);
@@ -843,43 +884,59 @@ function setupShot(n) {
   G.frozen = true;
   G.screen = 'play';
   if (n === 1) {
-    // Cover: dawn valley, painted ribbon under the glider, ring ahead,
-    // village in frame, mechanism slogan, full instrument HUD.
+    // Cover: chase camera at dawn — the glider large from behind, a painted
+    // rising ribbon swirling around it and reaching forward, the last golden
+    // ring big ahead, the village beacon beyond, slogan, full instrument HUD.
     startRoute(LEVELS[0]);
-    G.flight = { ...G.flight, x: 1790, y: 336, vx: 21, vy: 2.2, pitch: 0.1, airspeed: 21.4 };
-    G.cam = { x: 1860, y: 258 };
+    G.view = 'chase';
+    G.flight = { ...G.flight, x: 1900, y: 330, vx: 21, vy: 2.4, pitch: 0.1, airspeed: 21.4, windY: 7.5 };
+    G.cam = { x: 1960, y: 258 };
     G.ringsTaken = [true, true, true, false];
     G.rings = 3; G.time = 41; G.score = 750; G.breath = 72; G.breathUsed = 210;
-    G.gusts = ribbonGusts();
+    G.gusts = [
+      Object.assign(makeGust(1825, 258, 1955, 284, 7, 11, 99), { age: 0.3, lat: -36 }),
+      Object.assign(makeGust(1955, 284, 2075, 306, 8, 10, 99), { age: 0.08, lat: -18 }),
+      Object.assign(makeGust(1855, 246, 1985, 276, 7, 11, 99), { age: 0.42, lat: 58 }),
+    ];
     G.hint = LEVELS[0].hint;
     G.frozenT = 6.4;
     G.shotSlogan = true;
   } else if (n === 2) {
+    // Storm front in chase view: lightning over the valley, rain, the next
+    // ring ahead and a short painted stroke holding the glider up.
     startRoute(LEVELS[4]);
-    G.flight = { ...G.flight, x: 1460, y: 338, vx: 19, vy: -3.4, pitch: -0.16, airspeed: 23.5 };
-    G.cam = { x: 1540, y: 264 };
-    G.ringsTaken = [true, false, false, false, false];
-    G.rings = 1; G.time = 58; G.score = 250; G.breath = 58; G.breathUsed = 330;
+    G.view = 'chase';
+    G.flight = { ...G.flight, x: 1690, y: 332, vx: 19, vy: -1.8, pitch: -0.1, airspeed: 23.5, windY: 5.5 };
+    G.cam = { x: 1770, y: 264 };
+    G.ringsTaken = [true, true, false, false, false];
+    G.rings = 2; G.time = 58; G.score = 500; G.breath = 58; G.breathUsed = 330;
     G.gusts = [
-      Object.assign(makeGust(1280, 268, 1420, 300, 8, 10, 99), { age: 0.2 }),
-      Object.assign(makeGust(1420, 300, 1540, 330, 9, 8, 99), { age: 0.05 }),
-      Object.assign(makeGust(1240, 352, 1380, 356, 13, 1, 99), { age: 0.5 }),
+      Object.assign(makeGust(1605, 262, 1735, 290, 8, 10.5, 99), { age: 0.2, lat: -30 }),
+      Object.assign(makeGust(1735, 290, 1855, 312, 9, 8.5, 99), { age: 0.05, lat: -12 }),
+      Object.assign(makeGust(1635, 252, 1765, 282, 8, 10.5, 99), { age: 0.5, lat: 56 }),
     ];
     G.warning = 'STORM GUST — SHORT STROKES'; G.warningT = 99;
     G.frozenT = 17.2; // lightning flash frame
   } else if (n === 3) {
+    // Night mail in chase view: moonlight, glowing painted wind, the last
+    // ring lit ahead and the village windows with their beacon column.
     startRoute(LEVELS[5]);
-    G.flight = { ...G.flight, x: 2410, y: 306, vx: 20, vy: -1.4, pitch: -0.05, airspeed: 20.4 };
+    G.view = 'chase';
+    G.flight = { ...G.flight, x: 2410, y: 306, vx: 20, vy: -0.6, pitch: -0.02, airspeed: 20.4, windY: 6.5 };
     G.cam = { x: 2500, y: 246 };
-    G.ringsTaken = [true, true, true, false, false];
-    G.rings = 3; G.time = 87; G.score = 750; G.breath = 64; G.breathUsed = 390;
+    G.ringsTaken = [true, true, true, true, false];
+    G.rings = 4; G.time = 87; G.score = 1000; G.breath = 64; G.breathUsed = 390;
     G.gusts = [
-      Object.assign(makeGust(2220, 238, 2340, 268, 7, 10, 99), { age: 0.25 }),
-      Object.assign(makeGust(2340, 268, 2450, 292, 8, 8.5, 99), { age: 0.08 }),
+      Object.assign(makeGust(2325, 236, 2450, 264, 7, 10.5, 99), { age: 0.25, lat: -34 }),
+      Object.assign(makeGust(2450, 264, 2565, 288, 8, 9, 99), { age: 0.08, lat: -14 }),
+      Object.assign(makeGust(2355, 228, 2480, 258, 7, 10.5, 99), { age: 0.5, lat: 56 }),
     ];
     G.frozenT = 9.6;
   } else {
+    // Delivered: the side composition shows the parcel, the green and the
+    // score panel together (C would give the chase view of the same moment).
     startRoute(LEVELS[0]);
+    G.view = 'side';
     G.flight = { ...G.flight, x: 2310, y: 150, vx: 18, vy: -2, pitch: -0.06, airspeed: 18.6 };
     G.cam = { x: 2280, y: 250 };
     G.ringsTaken = [true, true, true, true];
@@ -905,12 +962,13 @@ function drawTest() {
   ctx.textAlign = 'left';
   ctx.fillStyle = '#ffffff'; ctx.font = `900 34px ${FONT}`;
   ctx.fillText('Wind Shepherd self-tests', 60, 70);
-  let y = 118;
+  let y = 112;
+  const lineH = Math.min(30, 520 / results.length);
   for (const r of results) {
     ctx.fillStyle = r.ok ? '#aef2c0' : '#ff8a6a';
-    ctx.font = `700 18px ${FONT}`;
+    ctx.font = `700 ${lineH > 22 ? 18 : 15}px ${FONT}`;
     ctx.fillText(`${r.ok ? 'PASS' : 'FAIL'}  ${r.name}`, 60, y);
-    y += 30;
+    y += lineH;
   }
   const passed = results.filter((r) => r.ok).length;
   ctx.fillStyle = '#ffd76a'; ctx.font = `900 26px ${FONT}`;
@@ -941,7 +999,7 @@ function frame(now) {
     button(1146, 14, 118, 42, 'TITLE', () => { G.screen = 'title'; G.titleScene = false; }, { size: 15 });
   } else if (G.screen === 'play') {
     if (!G.frozen) updatePlay(dt, t);
-    drawWorld(ctx, G, t);
+    drawScene(t);
     drawHUD(t);
     if (G.shotSlogan) drawSloganBanner();
   } else if (G.screen === 'end') {
